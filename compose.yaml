@@ -1,0 +1,142 @@
+name: truehero
+
+services:
+  frontend:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    volumes:
+      - ../frontend/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../frontend/index.html:/var/www/truehero/index.html:ro
+      - ../frontend/assets:/var/www/truehero/assets:ro
+    depends_on:
+      backend:
+        condition: service_started
+  redis:
+    image: redis:latest
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "60", "1000"]
+    ports:
+      - "${REDIS_BIND_ADDRESS:-127.0.0.1}:${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - ${REDIS_DATA_DIR:-./data/redis}:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  backend:
+    stop_grace_period: 40s
+    image: ghcr.io/${GHCR_OWNER:-the-true-hero}/backend:${BACKEND_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-images}
+      SSCD_CENTER_MEAN: /app/sscd_center_mean.npz
+      REDIS_URL: redis://redis:6379/0
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-truehero}
+      USER_WORKERS: ${USER_WORKERS:-16}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://seaweed-s3:8333}
+      S3_BUCKET: ${S3_BUCKET:-truehero-images}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    volumes:
+      - type: bind
+        source: ${SSCD_CENTER_MEAN_FILE:-./data/sscd_center_mean.npz}
+        target: /app/sscd_center_mean.npz
+        read_only: true
+        bind:
+          create_host_path: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8100:8100"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "-o", "/dev/null", "http://127.0.0.1:8100/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      qdrant:
+        condition: service_started
+      embed-worker:
+        condition: service_healthy
+        restart: true
+      redis:
+        condition: service_healthy
+  embed-worker:
+    image: ghcr.io/${GHCR_OWNER:-the-true-hero}/embed_worker:${EMBED_IMAGE_TAG:-latest}
+    command: ["python", "-m", "embed.worker"]
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-truehero}
+      PREPROCESSING: ${PREPROCESSING:-small_288}
+      DEVICE: cuda:0
+      WORKER_NODE: ${WORKER_NODE:-}
+      TORCH_THREADS: ${TORCH_THREADS:-1}
+      PREPROCESS_WORKERS: ${PREPROCESS_WORKERS:-8}
+      PREFETCH: ${PREFETCH:-16}
+      INFERENCE_BATCH: ${INFERENCE_BATCH:-8}
+      INFERENCE_CONCURRENCY: ${INFERENCE_CONCURRENCY:-8}
+      FEATURE_TASK_CONCURRENCY: ${FEATURE_TASK_CONCURRENCY:-16}
+      OPTIMIZE_INFERENCE: ${OPTIMIZE_INFERENCE:-1}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://seaweed-s3:8333}
+      S3_BUCKET: ${S3_BUCKET:-truehero-images}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${EMBED_GPU_DEVICE:-0}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-m", "embed.health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      redis:
+        condition: service_healthy
+      seaweed-s3:
+        condition: service_started
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - ${QDRANT_DATA_DIR:-./data/qdrant}:/qdrant/storage
+  seaweed-master:
+    image: chrislusf/seaweedfs:4.53
+    restart: unless-stopped
+    command: master -ip=seaweed-master -mdir=/data
+    volumes:
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/master:/data
+  seaweed-volume:
+    image: chrislusf/seaweedfs:4.53
+    restart: unless-stopped
+    command: volume -master=seaweed-master:9333 -ip=seaweed-volume -dir=/data
+    volumes:
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/volume:/data
+    depends_on:
+      - seaweed-master
+  seaweed-s3:
+    image: chrislusf/seaweedfs:4.53
+    restart: unless-stopped
+    working_dir: /data
+    command: filer -master=seaweed-master:9333 -s3 -s3.config=/etc/seaweedfs/s3.json -s3.port=8333
+    ports:
+      - "${SEAWEED_BIND_ADDRESS:-127.0.0.1}:8333:8333"
+    volumes:
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/filer:/data
+      - ${SEAWEED_DATA_DIR:-./data/seaweedfs}/s3.json:/etc/seaweedfs/s3.json:ro
+    depends_on:
+      - seaweed-master
+      - seaweed-volume
