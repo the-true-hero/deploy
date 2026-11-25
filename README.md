@@ -37,22 +37,3 @@ JSON
 在 `.env` 中设置 `DEVICE=cpu`（可按需调整 `TORCH_THREADS`、`PREPROCESS_WORKERS`、`INFERENCE_CONCURRENCY` 和 `FEATURE_TASK_CONCURRENCY`）。
 
 若宿主机未安装 NVIDIA Container Toolkit，还需去掉 `compose.yaml` 中 `embed-worker` 的 `deploy.resources.reservations.devices` GPU 预留配置）。
-
-### SSCD Center 搜索
-
-> 参考 <https://github.com/facebookresearch/sscd-copy-detection#using-sscd-descriptors>，权衡之后使用 Centered 后处理。
-
-默认部署使用 `images` 集合的 `center` 向量执行 Top-K。启动前，将该集合
-对应的均值文件放在 `deploy/data/sscd_center_mean.npz`。
-均值文件包含 `model` 和 512 维 `mean`。
-
-## 生成所需的均值
-
-在部署主机安装 `qdrant-client>=1.17,<2` 和 `numpy`，然后从 `backend/` 和
-`deploy/` 的共同上层目录运行：
-
-```sh
-PYTHONPATH=backend OPENBLAS_NUM_THREADS=1 python deploy/generate_sscd_postprocess.py
-```
-
-具体见 [generate_sscd_postprocess.py](generate_sscd_postprocess.py)。

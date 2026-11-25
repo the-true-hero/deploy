@@ -33,7 +33,6 @@ services:
     environment:
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-images}
-      SSCD_CENTER_MEAN: /app/sscd_center_mean.npz
       REDIS_URL: redis://redis:6379/0
       REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-truehero}
       USER_WORKERS: ${USER_WORKERS:-16}
@@ -41,13 +40,6 @@ services:
       S3_BUCKET: ${S3_BUCKET:-truehero-images}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
-    volumes:
-      - type: bind
-        source: ${SSCD_CENTER_MEAN_FILE:-./data/sscd_center_mean.npz}
-        target: /app/sscd_center_mean.npz
-        read_only: true
-        bind:
-          create_host_path: false
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
