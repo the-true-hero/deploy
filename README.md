@@ -32,6 +32,12 @@ JSON
 
 更多环境变量参见 [compose.yaml](compose.yaml)。
 
+### 纯 CPU 特征提取
+
+在 `.env` 中设置 `DEVICE=cpu`（可按需调整 `TORCH_THREADS`、`PREPROCESS_WORKERS`、`INFERENCE_CONCURRENCY` 和 `FEATURE_TASK_CONCURRENCY`）。
+
+若宿主机未安装 NVIDIA Container Toolkit，还需去掉 `compose.yaml` 中 `embed-worker` 的 `deploy.resources.reservations.devices` GPU 预留配置）。
+
 ### SSCD Center 搜索
 
 > 参考 <https://github.com/facebookresearch/sscd-copy-detection#using-sscd-descriptors>，权衡之后使用 Centered 后处理。
